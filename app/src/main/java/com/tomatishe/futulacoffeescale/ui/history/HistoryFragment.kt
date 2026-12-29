@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.appcompat.widget.SearchView
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.fragment.NavHostFragment.Companion.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -15,13 +16,14 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.snackbar.Snackbar
 import com.tomatishe.futulacoffeescale.Dependencies
 import com.tomatishe.futulacoffeescale.R
-import com.tomatishe.futulacoffeescale.WeightRecordInfoTuple
 import com.tomatishe.futulacoffeescale.databinding.FragmentHistoryBinding
 import com.tomatishe.futulacoffeescale.databinding.ItemWeightDataBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 
@@ -68,6 +70,9 @@ class WeightAdapter : RecyclerView.Adapter<WeightAdapter.WeightViewHolder>() {
             doseTextBlock.text = wData.doseString
             timeTextBlock.text = wData.timeString
             deleteImageView.setOnClickListener {
+                // Positions shift after each removal, so ask for the current one
+                val currentPosition = holder.adapterPosition
+                if (currentPosition == RecyclerView.NO_POSITION) return@setOnClickListener
                 scope.launch {
                     try {
                         Dependencies.weightRecordRepositoryExtra.deleteWeightRecordExtraDataByWeightId(
@@ -79,8 +84,8 @@ class WeightAdapter : RecyclerView.Adapter<WeightAdapter.WeightViewHolder>() {
                         Dependencies.weightRecordRepository.deleteWeightRecordDataById(wData.id)
                     }
                 }
-                data.removeAt(position)
-                notifyItemRemoved(position)
+                data.removeAt(currentPosition)
+                notifyItemRemoved(currentPosition)
             }
         }
         holder.itemView.setOnClickListener {
@@ -94,9 +99,7 @@ class WeightAdapter : RecyclerView.Adapter<WeightAdapter.WeightViewHolder>() {
 
 class HistoryFragment : Fragment() {
     private lateinit var weightRecordsList: RecyclerView
-    private lateinit var weightRecordsListData: ArrayList<wRecord>
     private lateinit var adapter: WeightAdapter
-    private lateinit var weightRecords: List<WeightRecordInfoTuple>
 
     private var _binding: FragmentHistoryBinding? = null
 
@@ -106,16 +109,7 @@ class HistoryFragment : Fragment() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private var gotHistory: Boolean = false
-        set(value) {
-            field = value
-            activity?.runOnUiThread {
-                if (gotHistory) {
-                    adapter.data = weightRecordsListData
-                    adapter.notifyDataSetChanged()
-                }
-            }
-        }
+    private var loadJob: Job? = null
 
     private fun String.replaceLast(oldValue: String, newValue: String): String {
         val lastIndex = lastIndexOf(oldValue)
@@ -128,16 +122,24 @@ class HistoryFragment : Fragment() {
     }
 
     private fun getWeightData(searchString: String?) {
-        scope.launch {
-            gotHistory = false
-            weightRecordsListData = ArrayList()
-            if (!searchString.isNullOrEmpty()) {
-                weightRecords =
-                    Dependencies.weightRecordRepository.searchInWeightRecordsMainByString(
-                        searchString = searchString
-                    )
+        // The search view can still report changes after the view is gone
+        if (_binding == null) return
+        loadJob?.cancel()
+        loadJob = viewLifecycleOwner.lifecycleScope.launch {
+            adapter.data = loadRecords(searchString)
+            adapter.notifyDataSetChanged()
+        }
+    }
+
+    private suspend fun loadRecords(searchString: String?): MutableList<wRecord> =
+        withContext(Dispatchers.IO) {
+            val records = mutableListOf<wRecord>()
+            val weightRecords = if (!searchString.isNullOrEmpty()) {
+                Dependencies.weightRecordRepository.searchInWeightRecordsMainByString(
+                    searchString = searchString
+                )
             } else {
-                weightRecords = Dependencies.weightRecordRepository.getAllWeightRecordData()
+                Dependencies.weightRecordRepository.getAllWeightRecordData()
             }
             for (weightRecord in weightRecords) {
                 var sumString = ""
@@ -188,12 +190,10 @@ class HistoryFragment : Fragment() {
                     doseString,
                     timeString
                 )
-                weightRecordsListData.add(currRecord)
+                records.add(currRecord)
             }
-
-            gotHistory = true
+            records
         }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -211,7 +211,6 @@ class HistoryFragment : Fragment() {
 
             override fun onQueryTextChange(newText: String?): Boolean {
                 // Here is where we are going to implement the filter logic
-                gotHistory = false
                 getWeightData(searchString = newText)
                 return true
             }
@@ -224,8 +223,6 @@ class HistoryFragment : Fragment() {
 
         _binding = FragmentHistoryBinding.inflate(inflater, container, false)
         val root: View = binding.root
-
-        gotHistory = false
 
         val manager = LinearLayoutManager(activity?.applicationContext)
         val navController = findNavController(this)
