@@ -87,4 +87,20 @@
     <string name="setting_preferred_display_unit_value">Юнит для отображения</string>
     <string name="graph_settings_header">Настройки графиков</string>
     <string name="in">в</string>
+
+    <string name="menu_top_brews">Лучшие заварки</string>
+    <string name="top_brews_empty">Ещё нет оценённых заварок.\nОцените заварку во вкладке Дополнительно.</string>
+    <string name="rating_none">Оценка: —</string>
+    <string name="rating_value">Оценка: %d / 10</string>
+    <string name="menu_statistics">Статистика</string>
+    <string name="stats_total_brews">Всего заварок</string>
+    <string name="stats_period_day">День</string>
+    <string name="stats_period_week">Неделя</string>
+    <string name="stats_period_month">Месяц</string>
+    <plurals name="stats_brew_count">
+        <item quantity="one">%d заварка</item>
+        <item quantity="few">%d заварки</item>
+        <item quantity="many">%d заварок</item>
+        <item quantity="other">%d заварки</item>
+    </plurals>
 </resources>

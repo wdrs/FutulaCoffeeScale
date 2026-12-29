@@ -3,6 +3,7 @@ package com.tomatishe.futulacoffeescale.ui.historyInfo
 import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,7 +28,6 @@ import com.tomatishe.futulacoffeescale.coordinators.dataCoordinator.getFlowRateC
 import com.tomatishe.futulacoffeescale.coordinators.dataCoordinator.getOneGraphInHistory
 import com.tomatishe.futulacoffeescale.coordinators.dataCoordinator.getWeightChartType
 import com.tomatishe.futulacoffeescale.databinding.FragmentHistoryInfoBinding
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -229,7 +229,7 @@ class HistoryInfoFragment : Fragment() {
 
     private suspend fun getRecordValues(recordId: Long) {
         val brewData: WeightRecordInfoTuple =
-            Dependencies.weightRecordRepository.getOneWeightRecordDataById(recordId)
+            Dependencies.weightRecordRepository.getOneWeightRecordDataById(recordId) ?: return
         doseRecord = brewData.doseRecord
         weightRecord = brewData.weightRecord
         weightUnit = brewData.weightUnit
@@ -265,14 +265,14 @@ class HistoryInfoFragment : Fragment() {
         delay(1000)
 
         if (showOneGraphInHistory) {
-            GlobalScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 drawAllData(weightLog, flowRateLog)
             }
         } else {
-            GlobalScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 drawWeightData(weightLog)
             }
-            GlobalScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 drawFlowData(flowRateLog)
             }
         }
@@ -324,7 +324,7 @@ class HistoryInfoFragment : Fragment() {
         flowRateLogGraphData = AASeriesElement().name(getString(R.string.flowrate_text))
             .data(flowRateLog.toTypedArray())
 
-        GlobalScope.launch {
+        viewLifecycleOwner.lifecycleScope.launch {
             showOneGraphInHistory = DataCoordinator.shared.getOneGraphInHistory()
 
             val weightChartType = DataCoordinator.shared.getWeightChartType()

@@ -64,7 +64,7 @@ class HistoryDetailsFragment : Fragment() {
         val viewPager2 = root.findViewById<ViewPager2>(R.id.pager)
         val historyRecordId = this.arguments?.getLong("historyRecordId")
         val pagerAdapter =
-            historyRecordId?.let { ViewPager2Adapter(parentFragmentManager, lifecycle, it) }
+            historyRecordId?.let { ViewPager2Adapter(childFragmentManager, viewLifecycleOwner.lifecycle, it) }
         viewPager2.adapter = pagerAdapter
         viewPager2.orientation = ViewPager2.ORIENTATION_HORIZONTAL
 

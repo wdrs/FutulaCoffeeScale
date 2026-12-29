@@ -51,6 +51,7 @@ data class WeightRecordDbEntityExtra(
     @ColumnInfo(name = "water_temp") val waterTemp: String?,
     @ColumnInfo(name = "extra_info") val extraInfo: String?,
     @ColumnInfo(name = "coffee_roaster") val coffeeRoaster: String?,
+    @ColumnInfo(name = "rating") val rating: Int?,
 )
 
 data class WeightRecordInfoTuple(
@@ -77,6 +78,23 @@ data class WeightRecordInfoTupleExtra(
     @ColumnInfo(name = "water_temp") val waterTemp: String?,
     @ColumnInfo(name = "extra_info") val extraInfo: String?,
     @ColumnInfo(name = "coffee_roaster") val coffeeRoaster: String?,
+    @ColumnInfo(name = "rating") val rating: Int?,
+)
+
+data class RatedBrewTuple(
+    val id: Long,
+    @ColumnInfo(name = "brew_date") val brewDate: Long,
+    @ColumnInfo(name = "weight_unit") val weightUnit: String,
+    @ColumnInfo(name = "dose_record") val doseRecord: Float,
+    @ColumnInfo(name = "weight_record") val weightRecord: Float,
+    @ColumnInfo(name = "time_string") val timeString: String,
+    val rating: Int,
+    @ColumnInfo(name = "coffee_bean") val coffeeBean: String?,
+)
+
+data class BrewCountByPeriod(
+    val period: String,
+    @ColumnInfo(name = "brew_count") val brewCount: Int
 )
 
 data class WeightRecordInfoTupleBeans(
@@ -140,6 +158,7 @@ data class WeightRecordExtra(
     val waterTemp: String?,
     val extraInfo: String?,
     val coffeeRoaster: String?,
+    val rating: Int?,
 ) {
 
     fun toWeightRecordDbEntityExtra(): WeightRecordDbEntityExtra = WeightRecordDbEntityExtra(
@@ -152,6 +171,7 @@ data class WeightRecordExtra(
         waterTemp = waterTemp,
         extraInfo = extraInfo,
         coffeeRoaster = coffeeRoaster,
+        rating = rating,
     )
 }
 
@@ -175,7 +195,7 @@ interface WeightRecordDao {
                 "time_string, brew_ratio_string FROM weight_history \n" +
                 "WHERE id = :wightRecordId"
     )
-    fun getOneWeightRecordDataById(wightRecordId: Long): WeightRecordInfoTuple
+    fun getOneWeightRecordDataById(wightRecordId: Long): WeightRecordInfoTuple?
 
     @Query(
         "SELECT wh.id, wh.brew_date, wh.weight_unit, wh.dose_record, wh.weight_record,\n " +
@@ -194,6 +214,42 @@ interface WeightRecordDao {
 
     @Query("DELETE FROM weight_history WHERE id = :wightRecordId")
     fun deleteWeightRecordDataById(wightRecordId: Long)
+
+    @Query(
+        "SELECT wh.id, wh.brew_date, wh.weight_unit, wh.dose_record, wh.weight_record, " +
+                "wh.time_string, whe.rating, whe.coffee_bean " +
+                "FROM weight_history wh " +
+                "INNER JOIN weight_history_extra whe ON wh.id = whe.weight_id " +
+                "WHERE whe.rating IS NOT NULL AND whe.rating > 0 " +
+                "ORDER BY whe.rating DESC, wh.brew_date DESC"
+    )
+    fun getBrewsSortedByRating(): List<RatedBrewTuple>
+
+    @Query("SELECT COUNT(*) FROM weight_history")
+    fun getTotalBrewCount(): Int
+
+    @Query(
+        "SELECT strftime('%Y-%m-%d', brew_date/1000, 'unixepoch', 'localtime') as period, " +
+                "COUNT(*) as brew_count FROM weight_history " +
+                "GROUP BY period ORDER BY period DESC LIMIT 30"
+    )
+    fun getBrewCountByDay(): List<BrewCountByPeriod>
+
+    // Weeks are identified by the date of their Monday, so a week spanning New Year stays whole
+    @Query(
+        "SELECT strftime('%Y-%m-%d', brew_date/1000, 'unixepoch', 'localtime', " +
+                "'weekday 0', '-6 days') as period, " +
+                "COUNT(*) as brew_count FROM weight_history " +
+                "GROUP BY period ORDER BY period DESC LIMIT 12"
+    )
+    fun getBrewCountByWeek(): List<BrewCountByPeriod>
+
+    @Query(
+        "SELECT strftime('%Y-%m', brew_date/1000, 'unixepoch', 'localtime') as period, " +
+                "COUNT(*) as brew_count FROM weight_history " +
+                "GROUP BY period ORDER BY period DESC LIMIT 12"
+    )
+    fun getBrewCountByMonth(): List<BrewCountByPeriod>
 }
 
 @Dao
@@ -203,7 +259,7 @@ interface WeightRecordExtraDao {
 
     @Query(
         "SELECT id, weight_id, coffee_bean, coffee_grinder, coffee_grinder_level,\n " +
-                "gadget_name, water_temp, extra_info, coffee_roaster\n" +
+                "gadget_name, water_temp, extra_info, coffee_roaster, rating\n" +
                 "FROM weight_history_extra \n" +
                 "ORDER BY id DESC"
     )
@@ -211,18 +267,18 @@ interface WeightRecordExtraDao {
 
     @Query(
         "SELECT id, weight_id, coffee_bean, coffee_grinder, coffee_grinder_level,\n " +
-                "gadget_name, water_temp, extra_info, coffee_roaster\n" +
+                "gadget_name, water_temp, extra_info, coffee_roaster, rating\n" +
                 "FROM weight_history_extra \n" +
                 "WHERE id = :weightExtraRecordId"
     )
-    fun getOneWeightRecordExtraDataById(weightExtraRecordId: Long): WeightRecordInfoTupleExtra
+    fun getOneWeightRecordExtraDataById(weightExtraRecordId: Long): WeightRecordInfoTupleExtra?
 
     @Query(
         "UPDATE weight_history_extra\n" +
                 "SET weight_id = :weightId, coffee_bean = :coffeeBean,\n" +
                 "coffee_grinder = :coffeeGrinder, coffee_grinder_level = :coffeeGrinderLevel,\n" +
                 "gadget_name = :gadgetName, water_temp = :waterTemp, extra_info = :extraInfo,\n" +
-                "coffee_roaster = :coffeeRoaster WHERE id = :weightExtraRecordId"
+                "coffee_roaster = :coffeeRoaster, rating = :rating WHERE id = :weightExtraRecordId"
     )
     fun updateWeightRecordExtraDataById(
         weightExtraRecordId: Long,
@@ -234,19 +290,20 @@ interface WeightRecordExtraDao {
         waterTemp: String?,
         extraInfo: String?,
         coffeeRoaster: String?,
+        rating: Int?,
     )
 
     @Query(
         "SELECT id, weight_id, coffee_bean, coffee_grinder, coffee_grinder_level,\n " +
-                "gadget_name, water_temp, extra_info, coffee_roaster\n" +
+                "gadget_name, water_temp, extra_info, coffee_roaster, rating\n" +
                 "FROM weight_history_extra \n" +
                 "WHERE weight_id = :weightRecordId"
     )
-    fun getOneWeightRecordExtraDataByWeightId(weightRecordId: Long): WeightRecordInfoTupleExtra
+    fun getOneWeightRecordExtraDataByWeightId(weightRecordId: Long): WeightRecordInfoTupleExtra?
 
     @Query(
         "SELECT id, weight_id, coffee_bean, coffee_grinder, coffee_grinder_level,\n " +
-                "gadget_name, water_temp, extra_info, coffee_roaster\n" +
+                "gadget_name, water_temp, extra_info, coffee_roaster, rating\n" +
                 "FROM weight_history_extra \n" +
                 "WHERE LOWER(coffee_bean) LIKE '%' || :searchString || '%'\n" +
                 "OR LOWER(coffee_grinder) LIKE '%' || :searchString || '%'\n" +
@@ -295,7 +352,7 @@ interface WeightRecordExtraDao {
 }
 
 @Database(
-    version = 3,
+    version = 4,
     entities = [
         WeightRecordDbEntity::class,
         WeightRecordDbEntityExtra::class,
@@ -338,6 +395,12 @@ object Dependencies {
         }
     }
 
+    private val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `weight_history_extra` ADD COLUMN `rating` INTEGER")
+        }
+    }
+
     private val MIGRATION_1_3: Migration = object : Migration(1, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
@@ -354,7 +417,7 @@ object Dependencies {
         Room.databaseBuilder(
             applicationContext, AppDatabase::class.java, "futula_coffee_scale_database.db"
         ).allowMainThreadQueries()
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_1_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_1_3, MIGRATION_3_4)
             .build()
     }
 
@@ -379,7 +442,7 @@ class WeightRecordRepository(private val weightRecordDao: WeightRecordDao) {
         }
     }
 
-    suspend fun getOneWeightRecordDataById(id: Long): WeightRecordInfoTuple {
+    suspend fun getOneWeightRecordDataById(id: Long): WeightRecordInfoTuple? {
         return withContext(Dispatchers.IO) {
             return@withContext weightRecordDao.getOneWeightRecordDataById(id)
         }
@@ -396,6 +459,36 @@ class WeightRecordRepository(private val weightRecordDao: WeightRecordDao) {
             weightRecordDao.deleteWeightRecordDataById(id)
         }
     }
+
+    suspend fun getTotalBrewCount(): Int {
+        return withContext(Dispatchers.IO) {
+            weightRecordDao.getTotalBrewCount()
+        }
+    }
+
+    suspend fun getBrewsSortedByRating(): List<RatedBrewTuple> {
+        return withContext(Dispatchers.IO) {
+            weightRecordDao.getBrewsSortedByRating()
+        }
+    }
+
+    suspend fun getBrewCountByDay(): List<BrewCountByPeriod> {
+        return withContext(Dispatchers.IO) {
+            weightRecordDao.getBrewCountByDay()
+        }
+    }
+
+    suspend fun getBrewCountByWeek(): List<BrewCountByPeriod> {
+        return withContext(Dispatchers.IO) {
+            weightRecordDao.getBrewCountByWeek()
+        }
+    }
+
+    suspend fun getBrewCountByMonth(): List<BrewCountByPeriod> {
+        return withContext(Dispatchers.IO) {
+            weightRecordDao.getBrewCountByMonth()
+        }
+    }
 }
 
 class WeightRecordRepositoryExtra(private val weightRecordExtraDao: WeightRecordExtraDao) {
@@ -410,7 +503,7 @@ class WeightRecordRepositoryExtra(private val weightRecordExtraDao: WeightRecord
         }
     }
 
-    suspend fun getOneWeightRecordExtraDataById(id: Long): WeightRecordInfoTupleExtra {
+    suspend fun getOneWeightRecordExtraDataById(id: Long): WeightRecordInfoTupleExtra? {
         return withContext(Dispatchers.IO) {
             return@withContext weightRecordExtraDao.getOneWeightRecordExtraDataById(id)
         }
@@ -431,11 +524,12 @@ class WeightRecordRepositoryExtra(private val weightRecordExtraDao: WeightRecord
                 weightRecordDbEntityExtra.waterTemp,
                 weightRecordDbEntityExtra.extraInfo,
                 weightRecordDbEntityExtra.coffeeRoaster,
+                weightRecordDbEntityExtra.rating,
             )
         }
     }
 
-    suspend fun getOneWeightRecordExtraDataByWeightId(id: Long): WeightRecordInfoTupleExtra {
+    suspend fun getOneWeightRecordExtraDataByWeightId(id: Long): WeightRecordInfoTupleExtra? {
         return withContext(Dispatchers.IO) {
             return@withContext weightRecordExtraDao.getOneWeightRecordExtraDataByWeightId(id)
         }

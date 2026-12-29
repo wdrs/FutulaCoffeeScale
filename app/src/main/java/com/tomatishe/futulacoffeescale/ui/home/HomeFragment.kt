@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.le.ScanFilter
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -278,26 +279,45 @@ class HomeFragment : Fragment() {
     private lateinit var central: BluetoothCentralManager
 
     private lateinit var weightCharacteristic: BluetoothGattCharacteristic
-    private lateinit var batteryCharacteristic: BluetoothGattCharacteristic
 
     @SuppressLint("MissingPermission")
     private fun startBleScan() {
         isScanning = true
-        central.scanForPeripheralsUsingFilters(filters = listOf(scanFilter, scanFilterLefu),
-            { peripheral, scanResult ->
-                Log.d(
-                    "INFO", "Found peripheral '${peripheral.name}' with RSSI ${scanResult.rssi}"
-                )
-                isScanning = false
-                scalePeripheral = peripheral
-                central.stopScan()
-                connectToScale(scalePeripheral)
-            },
-            { scanFailure ->
-                Log.d("ERROR", "Scan failed with reason $scanFailure")
-                isScanning = false
-            })
+        try {
+            central.scanForPeripheralsUsingFilters(filters = listOf(scanFilter, scanFilterLefu),
+                { peripheral, scanResult ->
+                    Log.d(
+                        "INFO", "Found peripheral '${peripheral.name}' with RSSI ${scanResult.rssi}"
+                    )
+                    isScanning = false
+                    scalePeripheral = peripheral
+                    central.stopScan()
+                    connectToScale(scalePeripheral)
+                },
+                { scanFailure ->
+                    Log.d("ERROR", "Scan failed with reason $scanFailure")
+                    isScanning = false
+                })
+        } catch (exception: SecurityException) {
+            Log.d("ERROR", "Scan is not permitted: ${exception.message}")
+            isScanning = false
+            showScanPermissionRequired()
+        }
 
+    }
+
+    private fun showScanPermissionRequired() {
+        val messageId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            R.string.bluetooth_permission_required
+        } else {
+            R.string.location_permission_required
+        }
+        activity?.runOnUiThread {
+            mRootView?.let {
+                Snackbar.make(it, messageId, Snackbar.LENGTH_LONG)
+                    .setAnchorView(R.id.switchesLayout).show()
+            }
+        }
     }
 
     private fun intFrom2ByteArray(value: ByteArray): Int {
@@ -334,11 +354,12 @@ class HomeFragment : Fragment() {
                         scaleGetWeightUuidString
                     )
                 )!!
-                batteryCharacteristic = peripheral.getCharacteristic(
+                // Not every scale has a battery service, weight must work without it
+                val batteryCharacteristic = peripheral.getCharacteristic(
                     UUID.fromString(scaleBatteryServiceUuidString), UUID.fromString(
                         scaleBatteryLevelUuidString
                     )
-                )!!
+                )
 
                 peripheral.observe(weightCharacteristic) { value ->
                     try {
@@ -347,7 +368,7 @@ class HomeFragment : Fragment() {
                             val fixedUnitByte = when (fixedUnitValueSetting) {
                                 "g" -> 4
                                 "oz" -> 6
-                                "ml w" -> 7
+                                "ml", "ml w" -> 7
                                 "ml milk" -> 8
                                 else -> 4
                             }
@@ -355,7 +376,7 @@ class HomeFragment : Fragment() {
                                 val command = when (fixedUnitValueSetting) {
                                     "g" -> unitGramCommand
                                     "oz" -> unitOzCommand
-                                    "ml w" -> unitMlWCommand
+                                    "ml", "ml w" -> unitMlWCommand
                                     "ml milk" -> unitMlMilkCommand
                                     else -> unitGramCommand
                                 }
@@ -383,7 +404,7 @@ class HomeFragment : Fragment() {
                         val weightUnitMultiplier = when (weightUnit) {
                             "g" -> 1.0
                             "oz" -> 0.035274
-                            "ml w" -> 1.0
+                            "ml", "ml w" -> 1.0
                             "ml milk" -> 0.972
                             else -> 1.0
                         }
@@ -408,7 +429,7 @@ class HomeFragment : Fragment() {
                     }
                 }
 
-                peripheral.observe(batteryCharacteristic) { value ->
+                if (batteryCharacteristic != null) peripheral.observe(batteryCharacteristic) { value ->
                     try {
                         batteryLevel = value.asUInt8()?.toInt()!!
                         Log.d("INFO", "BATTERY = $batteryLevel")
@@ -431,7 +452,7 @@ class HomeFragment : Fragment() {
                     val command = when (fixedUnitValueSetting) {
                         "g" -> unitGramCommand
                         "oz" -> unitOzCommand
-                        "ml w" -> unitMlWCommand
+                        "ml", "ml w" -> unitMlWCommand
                         "ml milk" -> unitMlMilkCommand
                         else -> unitGramCommand
                     }
@@ -960,6 +981,7 @@ class HomeFragment : Fragment() {
                         waterTemp = null,
                         extraInfo = null,
                         coffeeRoaster = null,
+                        rating = null,
                     )
                     Dependencies.weightRecordRepositoryExtra.insertWeightRecordExtraData(
                         newWeightRecordExtra.toWeightRecordDbEntityExtra()
@@ -1173,7 +1195,8 @@ class HomeFragment : Fragment() {
             //.setMessage("Message")
             .setView(manualDoseTextField)
             .setPositiveButton(getString(R.string.dialog_ok)) { _, _ ->
-                doseRecord = manualDoseTextField.text.toString().toFloat()
+                doseRecord = manualDoseTextField.text.toString().toFloatOrNull()
+                    ?: return@setPositiveButton
                 if (autoDoseSettingsSwitchChecked && autoDoseSwitch.isChecked) {
                     autoDoseSwitch.isChecked = false
                 }
